@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SENTINEL — Broadcast Trials Command Center</title>
+<style>
+  :root{
+    --bg:#0a0e14; --panel:#111823; --panel-2:#0d141d; --line:#1e2a3a;
+    --text:#e6edf5; --muted:#7d8da5; --dim:#4c5b70;
+    --accent:#38bdf8; --accent-2:#22d3ee;
+    --live:#22c55e; --degraded:#f59e0b; --down:#ef4444; --idle:#64748b;
+    --purple:#a78bfa; --pink:#f472b6;
+    --shadow:0 8px 30px rgba(0,0,0,.4);
+    --mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:radial-gradient(1200px 600px at 80% -10%,#12202e 0,var(--bg) 55%);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.4;-webkit-font-smoothing:antialiased}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#1c2836;border-radius:6px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ---------- Top bar ---------- */
+  header{display:flex;align-items:center;gap:20px;padding:12px 22px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0f1620,#0b1017);position:sticky;top:0;z-index:50}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--purple));display:grid;place-items:center;box-shadow:0 0 18px rgba(56,189,248,.4)}
+  .logo svg{width:20px;height:20px}
+  .brand h1{font-size:16px;font-weight:700;letter-spacing:.5px}
+  .brand h1 span{color:var(--dim);font-weight:500}
+  .brand .sub{font-size:11px;color:var(--muted);letter-spacing:.4px;text-transform:uppercase}
+  nav{display:flex;gap:4px;margin-left:8px}
+  nav button{background:transparent;border:0;color:var(--muted);font-family:var(--sans);font-size:13px;font-weight:600;padding:9px 15px;border-radius:8px;cursor:pointer;transition:.15s;display:flex;align-items:center;gap:7px}
+  nav button:hover{color:var(--text);background:#141d29}
+  nav button.active{color:#04121c;background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  nav button .badge{background:rgba(0,0,0,.25);border-radius:20px;padding:1px 7px;font-size:11px}
+  nav button:not(.active) .badge{background:#1c2836;color:var(--muted)}
+  .topright{margin-left:auto;display:flex;align-items:center;gap:18px}
+  .clock{font-family:var(--mono);font-size:13px;color:var(--accent-2);text-align:right}
+  .clock small{display:block;color:var(--dim);font-size:10px;letter-spacing:1px}
+  .status-pill{display:flex;align-items:center;gap:8px;background:#0e1621;border:1px solid var(--line);border-radius:20px;padding:6px 13px;font-size:12px;font-weight:600}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--live);box-shadow:0 0 8px var(--live)}
+  .dot.pulse{animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  main{padding:20px 22px 40px}
+  .view{display:none;animation:fade .3s ease}
+  .view.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* ---------- KPI strip ---------- */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
+  .kpi::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+  .kpi.g::before{background:var(--live)} .kpi.a::before{background:var(--degraded)} .kpi.r::before{background:var(--down)} .kpi.p::before{background:var(--purple)}
+  .kpi .label{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .kpi .val{font-size:28px;font-weight:700;font-family:var(--mono);margin-top:4px}
+  .kpi .delta{font-size:11px;margin-top:2px;color:var(--dim)}
+  .kpi .delta.up{color:var(--live)} .kpi .delta.dn{color:var(--down)}
+
+  .section-title{display:flex;align-items:center;gap:10px;margin:6px 0 14px;font-size:13px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+  .section-title .line{flex:1;height:1px;background:var(--line)}
+
+  /* ---------- Feed grid ---------- */
+  .feed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+  .feed{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:.18s;box-shadow:var(--shadow)}
+  .feed:hover{transform:translateY(-3px);border-color:#2c3d52}
+  .feed .thumb{height:150px;position:relative;background:#05090f;overflow:hidden;display:grid;place-items:center}
+  .feed canvas{width:100%;height:100%;display:block}
+  .feed .live-tag{position:absolute;top:9px;left:9px;display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;letter-spacing:.5px}
+  .feed .rec{width:8px;height:8px;border-radius:50%;background:var(--down);animation:pulse 1.4s infinite}
+  .feed .res-tag{position:absolute;top:9px;right:9px;background:rgba(0,0,0,.55);border-radius:6px;padding:3px 7px;font-size:10px;font-family:var(--mono);color:var(--accent-2)}
+  .feed .bitrate{position:absolute;bottom:9px;right:9px;background:rgba(0,0,0,.55);border-radius:6px;padding:3px 7px;font-size:10px;font-family:var(--mono);color:#cbd5e1}
+  .feed .aioverlay{position:absolute;border:1.5px solid var(--accent-2);border-radius:4px;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+  .feed .aioverlay span{position:absolute;top:-16px;left:-1px;background:var(--accent-2);color:#04121c;font-size:9px;font-weight:700;padding:0 4px;border-radius:3px;white-space:nowrap}
+  .feed .body{padding:12px 14px}
+  .feed .fh{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .feed .fname{font-weight:700;font-size:14px}
+  .feed .floc{font-size:11px;color:var(--muted);margin-top:1px}
+  .badge-status{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:3px 9px;border-radius:20px}
+  .s-live{color:var(--live);background:rgba(34,197,94,.12)}
+  .s-degraded{color:var(--degraded);background:rgba(245,158,11,.12)}
+  .s-down{color:var(--down);background:rgba(239,68,68,.12)}
+  .s-idle{color:var(--idle);background:rgba(100,116,139,.14)}
+  .feed .metrics{display:flex;gap:14px;margin-top:11px;padding-top:11px;border-top:1px solid var(--line)}
+  .feed .metric{flex:1}
+  .feed .metric .m-l{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+  .feed .metric .m-v{font-size:13px;font-weight:700;font-family:var(--mono);margin-top:2px}
+  .bar{height:4px;border-radius:3px;background:#1a2534;margin-top:5px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:3px;background:var(--live);transition:width .6s}
+
+  /* ---------- Two-column layouts ---------- */
+  .cols{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+  @media(max-width:1100px){.cols{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+  .card .ch{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+  .card .ch h3{font-size:13px;font-weight:700;letter-spacing:.4px;display:flex;align-items:center;gap:8px}
+  .card .cb{padding:14px 16px}
+
+  /* ---------- Alerts feed ---------- */
+  .alerts{max-height:520px;overflow:auto}
+  .alert{display:flex;gap:11px;padding:11px 16px;border-bottom:1px solid var(--line);transition:.15s}
+  .alert:hover{background:#0e1621}
+  .alert .ai{width:32px;height:32px;border-radius:8px;flex-shrink:0;display:grid;place-items:center;font-size:15px}
+  .alert.crit .ai{background:rgba(239,68,68,.14)} .alert.warn .ai{background:rgba(245,158,11,.14)}
+  .alert.info .ai{background:rgba(56,189,248,.14)} .alert.ok .ai{background:rgba(34,197,94,.14)}
+  .alert .at{font-size:13px;font-weight:600}
+  .alert .ad{font-size:11px;color:var(--muted);margin-top:2px}
+  .alert .atime{margin-left:auto;font-size:10px;color:var(--dim);font-family:var(--mono);white-space:nowrap;flex-shrink:0}
+
+  /* ---------- AI analysis ---------- */
+  .ai-feed-select{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .chip{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s;display:flex;align-items:center;gap:8px}
+  .chip:hover{color:var(--text);border-color:#2c3d52}
+  .chip.active{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#04121c;border-color:transparent}
+  .chip .cd{width:8px;height:8px;border-radius:50%}
+  .detect-list .drow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .detect-list .drow:last-child{border:0}
+  .detect-list .dlabel{font-weight:600;width:130px}
+  .detect-list .dbar{flex:1;height:6px;border-radius:4px;background:#1a2534;overflow:hidden}
+  .detect-list .dbar i{display:block;height:100%;border-radius:4px}
+  .detect-list .dconf{width:48px;text-align:right;font-family:var(--mono);font-size:12px;font-weight:700}
+  .transcript{font-family:var(--mono);font-size:12.5px;line-height:1.7;max-height:260px;overflow:auto;color:#cbd5e1}
+  .transcript .t{display:block;margin-bottom:6px}
+  .transcript .ts{color:var(--accent-2);margin-right:8px}
+  .transcript .hl{background:rgba(167,139,250,.2);color:#ddd6fe;border-radius:3px;padding:0 3px}
+  .gauge-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+  .gauge{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:14px;text-align:center}
+  .gauge .gv{font-size:26px;font-weight:700;font-family:var(--mono)}
+  .gauge .gl{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-top:2px}
+
+  /* ---------- Trials table ---------- */
+  .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .btn{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#04121c;border:0;font-family:var(--sans);font-weight:700;font-size:13px;padding:10px 16px;border-radius:9px;cursor:pointer;display:flex;align-items:center;gap:8px;transition:.15s}
+  .btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .btn.ghost{background:#141d29;color:var(--text);border:1px solid var(--line)}
+  .btn.ghost:hover{border-color:#2c3d52}
+  table{width:100%;border-collapse:collapse}
+  th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:12px 14px;border-bottom:1px solid var(--line);font-weight:600}
+  td{padding:13px 14px;border-bottom:1px solid var(--line);font-size:13px}
+  tbody tr{transition:.12s;cursor:pointer}
+  tbody tr:hover{background:#0e1621}
+  .trial-id{font-family:var(--mono);color:var(--accent-2);font-weight:600}
+  .progress-cell{display:flex;align-items:center;gap:9px}
+  .progress-cell .bar{flex:1;margin:0;height:6px}
+  .progress-cell span{font-family:var(--mono);font-size:11px;width:38px;text-align:right}
+  .runner{display:flex;align-items:center;gap:8px}
+  .avatar{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,var(--purple),var(--pink));display:grid;place-items:center;font-size:11px;font-weight:700;color:#04121c}
+
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:900px){.grid-2{grid-template-columns:1fr}}
+  .mini-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:6px}
+  .mini-cal .d{aspect-ratio:1;border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;padding:5px;font-size:11px;color:var(--muted);position:relative}
+  .mini-cal .d.has{border-color:#2c3d52}
+  .mini-cal .d .n{font-weight:700;color:var(--text)}
+  .mini-cal .d .ev{margin-top:auto;font-size:9px;background:var(--accent);color:#04121c;border-radius:4px;padding:1px 4px;font-weight:700}
+  .mini-cal .d .ev.p{background:var(--purple)}
+  .mini-cal .dow{aspect-ratio:auto;border:0;text-align:center;justify-content:center;color:var(--dim);font-size:10px;text-transform:uppercase}
+
+  .empty{color:var(--dim);text-align:center;padding:30px;font-size:13px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .footer-note{margin-top:26px;text-align:center;color:var(--dim);font-size:11px;letter-spacing:.3px}
+
+  /* ---------- Modal ---------- */
+  .modal-bg{position:fixed;inset:0;background:rgba(2,6,12,.72);backdrop-filter:blur(3px);display:none;place-items:center;z-index:100;padding:20px}
+  .modal-bg.open{display:grid}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:640px;width:100%;box-shadow:0 30px 80px rgba(0,0,0,.6);animation:fade .25s ease;max-height:90vh;overflow:auto}
+  .modal .mh{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+  .modal .mh h3{font-size:16px}
+  .modal .close{background:#141d29;border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:18px;line-height:1}
+  .modal .mb{padding:20px}
+  .field{margin-bottom:15px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
+  .field input,.field select,.field textarea{width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:10px 12px;font-size:13px;font-family:var(--sans)}
+  .field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--accent)}
+  .field.row{display:flex;gap:12px}.field.row>div{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#04121c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg></div>
+    <div>
+      <h1>SENTINEL <span>/</span></h1>
+      <div class="sub">Broadcast Trials Command Center</div>
+    </div>
+  </div>
+  <nav id="nav">
+    <button data-view="overview" class="active">◪ Overview</button>
+    <button data-view="feeds">▤ Feeds <span class="badge" id="nav-feeds">8</span></button>
+    <button data-view="ai">◈ AI Tracking</button>
+    <button data-view="trials">⚑ Trials <span class="badge" id="nav-trials">4</span></button>
+  </nav>
+  <div class="topright">
+    <div class="status-pill"><span class="dot pulse"></span> All systems nominal</div>
+    <div class="clock"><small>UTC</small><span id="clock">--:--:--</span></div>
+  </div>
+</header>
+
+<main>
+  <!-- ========== OVERVIEW ========== -->
+  <section class="view active" id="view-overview">
+    <div class="kpis">
+      <div class="kpi g"><div class="label">Active Feeds</div><div class="val" id="k-active">6</div><div class="delta up">▲ 2 vs. last hour</div></div>
+      <div class="kpi a"><div class="label">Degraded</div><div class="val" id="k-degraded">1</div><div class="delta">packet loss on FEED-04</div></div>
+      <div class="kpi r"><div class="label">Down</div><div class="val" id="k-down">1</div><div class="delta dn">▼ SAT-UPLINK-2</div></div>
+      <div class="kpi p"><div class="label">AI Events / min</div><div class="val" id="k-events">47</div><div class="delta up">▲ 12% detections</div></div>
+      <div class="kpi"><div class="label">Avg Latency</div><div class="val" id="k-latency">82<small style="font-size:14px">ms</small></div><div class="delta">glass-to-glass</div></div>
+      <div class="kpi g"><div class="label">Trials Running</div><div class="val" id="k-trials">2</div><div class="delta">2 scheduled today</div></div>
+    </div>
+
+    <div class="cols">
+      <div>
+        <div class="section-title">Live Feed Wall <span class="line"></span>
+          <span style="font-size:11px;color:var(--dim);text-transform:none;letter-spacing:0">click a tile for detail</span>
+        </div>
+        <div class="feed-grid" id="overview-feeds"></div>
+      </div>
+      <div class="card">
+        <div class="ch"><h3>◈ Live Alert Stream</h3><span class="dot pulse"></span></div>
+        <div class="alerts" id="alert-stream"></div>
+      </div>
+    </div>
+    <div class="footer-note">SENTINEL v2.4 · Prototype with simulated telemetry · Data refreshes every 3s</div>
+  </section>
+
+  <!-- ========== FEEDS ========== -->
+  <section class="view" id="view-feeds">
+    <div class="section-title">All Broadcast Feeds <span class="line"></span></div>
+    <div class="feed-grid" id="all-feeds"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--live)"></span> Live</span>
+      <span><span class="dot" style="background:var(--degraded);box-shadow:none"></span> Degraded</span>
+      <span><span class="dot" style="background:var(--down);box-shadow:none"></span> Down</span>
+      <span><span class="dot" style="background:var(--idle);box-shadow:none"></span> Idle / standby</span>
+    </div>
+  </section>
+
+  <!-- ========== AI TRACKING ========== -->
+  <section class="view" id="view-ai">
+    <div class="section-title">AI Tracking &amp; Analysis <span class="line"></span></div>
+    <div class="ai-feed-select" id="ai-chips"></div>
+    <div class="cols">
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="ch"><h3 id="ai-feed-title">◈ FEED-01 · AI Vision</h3><span class="badge-status s-live" id="ai-feed-status">Live</span></div>
+          <div class="cb">
+            <div class="thumb" style="height:220px;border-radius:10px;overflow:hidden;position:relative;background:#05090f" id="ai-preview"></div>
+            <div class="gauge-row" style="margin-top:16px">
+              <div class="gauge"><div class="gv" id="g-obj" style="color:var(--accent-2)">14</div><div class="gl">Objects Tracked</div></div>
+              <div class="gauge"><div class="gv" id="g-conf" style="color:var(--live)">94%</div><div class="gl">Model Confidence</div></div>
+              <div class="gauge"><div class="gv" id="g-fps" style="color:var(--purple)">29.9</div><div class="gl">Inference FPS</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ch"><h3>◇ Live Transcription &amp; NLP</h3><span style="font-size:11px;color:var(--muted)">Whisper-XL · auto-flagged keywords highlighted</span></div>
+          <div class="cb"><div class="transcript" id="transcript"></div></div>
+        </div>
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="ch"><h3>◈ Detection Classes</h3></div>
+          <div class="cb"><div class="detect-list" id="detect-list"></div></div>
+        </div>
+        <div class="card">
+          <div class="ch"><h3>⚑ AI-Flagged Events</h3></div>
+          <div class="alerts" id="ai-events" style="max-height:280px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== TRIALS ========== -->
+  <section class="view" id="view-trials">
+    <div class="toolbar">
+      <button class="btn" id="new-trial">＋ Schedule Trial</button>
+      <button class="btn ghost">⤓ Export Log</button>
+      <button class="btn ghost">⟳ Refresh</button>
+      <div style="margin-left:auto;color:var(--muted);font-size:12px">Showing <b id="trial-count">4</b> trials</div>
+    </div>
+    <div class="grid-2" style="margin-bottom:16px">
+      <div class="card">
+        <div class="ch"><h3>⚑ Trial Runs</h3></div>
+        <div style="overflow:auto">
+          <table>
+            <thead><tr><th>ID</th><th>Trial</th><th>Status</th><th>Progress</th><th>Runner</th><th>Feeds</th></tr></thead>
+            <tbody id="trials-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="ch"><h3>▦ July 2026 Schedule</h3></div>
+        <div class="cb"><div class="mini-cal" id="calendar"></div></div>
+      </div>
+      <div class="card">
+        <div class="ch"><h3>◷ Upcoming Sessions</h3></div>
+        <div class="alerts" id="upcoming" style="max-height:280px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Feed detail modal -->
+<div class="modal-bg" id="feed-modal">
+  <div class="modal">
+    <div class="mh"><h3 id="fm-title">Feed detail</h3><button class="close" onclick="closeModal('feed-modal')">×</button></div>
+    <div class="mb" id="fm-body"></div>
+  </div>
+</div>
+
+<!-- New trial modal -->
+<div class="modal-bg" id="trial-modal">
+  <div class="modal">
+    <div class="mh"><h3>Schedule a broadcast trial</h3><button class="close" onclick="closeModal('trial-modal')">×</button></div>
+    <div class="mb">
+      <div class="field"><label>Trial name</label><input id="nt-name" placeholder="e.g. AI Lower-Third Auto-Gen · Regional"></div>
+      <div class="field row">
+        <div><label>Date</label><input type="date" id="nt-date" value="2026-07-14"></div>
+        <div><label>Start time (UTC)</label><input type="time" id="nt-time" value="15:00"></div>
+      </div>
+      <div class="field row">
+        <div><label>Runner</label><select id="nt-runner"><option>A. Okafor</option><option>M. Chen</option><option>L. Rossi</option><option>P. Nair</option></select></div>
+        <div><label>Feeds under test</label><select id="nt-feeds"><option>2 feeds</option><option>4 feeds</option><option>6 feeds</option><option>All feeds</option></select></div>
+      </div>
+      <div class="field"><label>Objective</label><textarea id="nt-obj" rows="2" placeholder="What is this trial validating?"></textarea></div>
+      <button class="btn" style="width:100%;justify-content:center" onclick="addTrial()">Schedule trial</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============ MOCK DATA ============ */
+const FEEDS = [
+  {id:'FEED-01',name:'Studio A — Main',loc:'London · SDI',status:'live',res:'1080p59',hue:200,objs:14,conf:94},
+  {id:'FEED-02',name:'Studio B — News',loc:'London · SDI',status:'live',res:'2160p50',hue:160,objs:9,conf:91},
+  {id:'FEED-03',name:'OB Truck — Stadium',loc:'Manchester · Fiber',status:'live',res:'1080p50',hue:110,objs:22,conf:88},
+  {id:'FEED-04',name:'Remote — Field Cam 1',loc:'Bristol · Bonded LTE',status:'degraded',res:'720p50',hue:35,objs:6,conf:73},
+  {id:'FEED-05',name:'SAT Uplink 2',loc:'Edinburgh · Ku-band',status:'down',res:'—',hue:0,objs:0,conf:0},
+  {id:'FEED-06',name:'Studio C — Sports',loc:'Leeds · SDI',status:'live',res:'2160p59',hue:280,objs:18,conf:96},
+  {id:'FEED-07',name:'Ingest — Highlights',loc:'Cloud · SRT',status:'live',res:'1080p25',hue:320,objs:11,conf:90},
+  {id:'FEED-08',name:'Backup — Master Ctrl',loc:'London · SDI',status:'idle',res:'standby',hue:220,objs:0,conf:0},
+];
+const DETECT_CLASSES=[['Person',97,'#22c55e'],['Face (tracked)',94,'#38bdf8'],['On-screen text',89,'#a78bfa'],['Logo / brand mark',82,'#f472b6'],['Motion region',78,'#22d3ee'],['Scene cut',71,'#f59e0b']];
+const TRANSCRIPT=[
+  ['00:42:11','...and welcome back to the coverage here in the studio,'],
+  ['00:42:15','we’re joined now by our correspondent live from the <span class="hl">stadium</span>.'],
+  ['00:42:19','The atmosphere is <span class="hl">electric</span> as we approach kickoff—'],
+  ['00:42:24','breaking: officials confirm the <span class="hl">schedule change</span> for tonight.'],
+  ['00:42:29','Let’s go to the graphics for the latest standings and figures.'],
+  ['00:42:34','Our AI system is auto-generating the <span class="hl">lower-third</span> in real time.'],
+];
+const ALERTS=[
+  ['crit','⚠','FEED-05 signal lost','SAT Uplink 2 · no carrier detected','12s'],
+  ['warn','◔','FEED-04 packet loss 3.2%','Bonded LTE degraded · Bristol','1m'],
+  ['info','◈','AI: unrecognized face cluster','FEED-03 · flagged for review','2m'],
+  ['ok','✓','Trial T-2291 checkpoint passed','Auto lower-third accuracy 96%','4m'],
+  ['info','◈','Scene-cut spike detected','FEED-06 · 14 cuts / 30s','6m'],
+  ['warn','◔','Audio loudness over -23 LUFS','FEED-02 · +2.1 LU','8m'],
+  ['ok','✓','FEED-07 reconnected','SRT stream stabilized','11m'],
+  ['info','◈','AI transcription keyword hit','“breaking” flagged on FEED-01','13m'],
+];
+const AI_EVENTS=[
+  ['crit','⚑','Unidentified object — frame 84221','Conf 61% · queued for human review','30s'],
+  ['warn','◈','Face tracking lost 400ms','Occlusion · re-acquired','2m'],
+  ['info','◇','Keyword: "schedule change"','Auto-highlighted in transcript','3m'],
+  ['ok','✓','Logo detection verified','Brand mark placement correct','5m'],
+  ['info','◈','New person entered frame','ID #14 · tracking started','7m'],
+];
+const TRIALS=[
+  {id:'T-2291',name:'AI Auto Lower-Third Generation',status:'running',prog:68,runner:'A. Okafor',feeds:4},
+  {id:'T-2290',name:'Real-time Scene Classification',status:'running',prog:41,runner:'M. Chen',feeds:6},
+  {id:'T-2288',name:'Speaker Diarization + Captions',status:'scheduled',prog:0,runner:'L. Rossi',feeds:2},
+  {id:'T-2285',name:'Auto Highlight Clipping (Sports)',status:'completed',prog:100,runner:'P. Nair',feeds:2},
+];
+const UPCOMING=[
+  ['info','◷','T-2288 · Speaker Diarization','Today 15:00 UTC · L. Rossi · 2 feeds','2h'],
+  ['info','◷','T-2293 · Ad-break Auto Detection','Jul 11 09:30 · M. Chen · 4 feeds','1d'],
+  ['info','◷','T-2294 · Multilang Live Subtitle','Jul 14 15:00 · A. Okafor · 6 feeds','4d'],
+  ['info','◷','T-2296 · Deepfake / Integrity Scan','Jul 18 11:00 · P. Nair · all feeds','8d'],
+];
+const CAL_EVENTS={9:['T',0],10:['T',1],11:['T',0],14:['T',1],18:['T',0],22:['T',1],25:['T',0]};
+
+/* ============ RENDER HELPERS ============ */
+const statusClass={live:'s-live',degraded:'s-degraded',down:'s-down',idle:'s-idle'};
+const statusText={live:'Live',degraded:'Degraded',down:'Down',idle:'Idle'};
+const barColor=v=>v>85?'var(--live)':v>60?'var(--degraded)':'var(--down)';
+
+function drawFeed(canvas,f,t){
+  const ctx=canvas.getContext('2d');const w=canvas.width=canvas.clientWidth*2,h=canvas.height=canvas.clientHeight*2;
+  if(f.status==='down'){ctx.fillStyle='#0a0f16';ctx.fillRect(0,0,w,h);
+    // static noise
+    for(let i=0;i<400;i++){ctx.fillStyle=`rgba(255,255,255,${Math.random()*0.15})`;ctx.fillRect(Math.random()*w,Math.random()*h,2,2);}
+    ctx.fillStyle='#ef4444';ctx.font='bold 26px monospace';ctx.textAlign='center';ctx.fillText('NO SIGNAL',w/2,h/2);return;}
+  if(f.status==='idle'){ctx.fillStyle='#0c1219';ctx.fillRect(0,0,w,h);ctx.fillStyle='#3a475a';ctx.font='bold 22px monospace';ctx.textAlign='center';ctx.fillText('STANDBY',w/2,h/2);return;}
+  // animated gradient "video"
+  const g=ctx.createLinearGradient(0,0,w,h);
+  const hue=f.hue;
+  g.addColorStop(0,`hsl(${hue},45%,${16+6*Math.sin(t/900)}%)`);
+  g.addColorStop(.5,`hsl(${hue+30},50%,22%)`);
+  g.addColorStop(1,`hsl(${hue-20},40%,12%)`);
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  // moving light bands
+  for(let i=0;i<3;i++){const x=((t/20+i*140)%(w+200))-100;ctx.fillStyle=`hsla(${hue+40},70%,60%,0.08)`;ctx.fillRect(x,0,60,h);}
+  if(f.status==='degraded'){for(let i=0;i<6;i++){const y=Math.random()*h;ctx.fillStyle='rgba(245,158,11,0.25)';ctx.fillRect(0,y,w,3+Math.random()*8);}}
+  // AI bounding boxes
+  const boxes=Math.min(3,Math.round(f.objs/6));
+  ctx.strokeStyle='#22d3ee';ctx.lineWidth=2;ctx.font='bold 15px monospace';
+  for(let i=0;i<boxes;i++){
+    const bx=(w*0.15)+(i*w*0.28)+8*Math.sin(t/500+i),by=h*0.28+18*Math.cos(t/700+i),bw=w*0.2,bh=h*0.4;
+    ctx.strokeRect(bx,by,bw,bh);
+    ctx.fillStyle='#22d3ee';ctx.fillRect(bx,by-22,bw*0.7,22);
+    ctx.fillStyle='#04121c';ctx.fillText(['person','face','object'][i]+' '+(80+Math.round(15*Math.random()))+'%',bx+6,by-6);
+  }
+}
+
+function feedCard(f){
+  const d=document.createElement('div');d.className='feed';d.onclick=()=>openFeed(f);
+  const health=f.status==='live'?90+Math.round(Math.random()*9):f.status==='degraded'?55+Math.round(Math.random()*15):0;
+  const br=f.status==='down'?'0.0':f.status==='idle'?'0.0':(f.res.includes('2160')?'42':f.res.includes('720')?'6':'18')+'.'+Math.floor(Math.random()*9);
+  d.innerHTML=`
+    <div class="thumb"><canvas></canvas>
+      ${f.status==='live'||f.status==='degraded'?'<div class="live-tag"><span class="rec"></span>LIVE</div>':''}
+      <div class="res-tag">${f.res}</div>
+      ${f.status!=='down'&&f.status!=='idle'?`<div class="bitrate">${br} Mb/s</div>`:''}
+    </div>
+    <div class="body">
+      <div class="fh"><div><div class="fname">${f.id}</div><div class="floc">${f.name} · ${f.loc}</div></div>
+        <div class="badge-status ${statusClass[f.status]}">${statusText[f.status]}</div></div>
+      <div class="metrics">
+        <div class="metric"><div class="m-l">Health</div><div class="m-v">${health?health+'%':'—'}</div><div class="bar"><i style="width:${health}%;background:${barColor(health||1)}"></i></div></div>
+        <div class="metric"><div class="m-l">AI Objects</div><div class="m-v">${f.objs||'—'}</div></div>
+        <div class="metric"><div class="m-l">Conf</div><div class="m-v">${f.conf?f.conf+'%':'—'}</div></div>
+      </div>
+    </div>`;
+  return d;
+}
+
+function alertRow(a){
+  const [type,icon,title,desc,time]=a;
+  const d=document.createElement('div');d.className='alert '+type;
+  d.innerHTML=`<div class="ai">${icon}</div><div style="flex:1;min-width:0"><div class="at">${title}</div><div class="ad">${desc}</div></div><div class="atime">${time}</div>`;
+  return d;
+}
+
+/* ============ VIEW BUILDERS ============ */
+function buildFeeds(){
+  const ov=document.getElementById('overview-feeds');ov.innerHTML='';
+  FEEDS.slice(0,6).forEach(f=>ov.appendChild(feedCard(f)));
+  const all=document.getElementById('all-feeds');all.innerHTML='';
+  FEEDS.forEach(f=>all.appendChild(feedCard(f)));
+  document.getElementById('nav-feeds').textContent=FEEDS.length;
+}
+function buildAlerts(){
+  const s=document.getElementById('alert-stream');s.innerHTML='';ALERTS.forEach(a=>s.appendChild(alertRow(a)));
+}
+let currentAI=FEEDS[0];
+function buildAI(){
+  const chips=document.getElementById('ai-chips');chips.innerHTML='';
+  FEEDS.filter(f=>f.status!=='down'&&f.status!=='idle').forEach(f=>{
+    const c=document.createElement('div');c.className='chip'+(f.id===currentAI.id?' active':'');
+    const col=f.status==='live'?'var(--live)':'var(--degraded)';
+    c.innerHTML=`<span class="cd" style="background:${col}"></span>${f.id}`;
+    c.onclick=()=>{currentAI=f;buildAI();};chips.appendChild(c);
+  });
+  document.getElementById('ai-feed-title').textContent='◈ '+currentAI.id+' · AI Vision';
+  const st=document.getElementById('ai-feed-status');st.textContent=statusText[currentAI.status];st.className='badge-status '+statusClass[currentAI.status];
+  document.getElementById('g-obj').textContent=currentAI.objs;
+  document.getElementById('g-conf').textContent=currentAI.conf+'%';
+  document.getElementById('g-fps').textContent=(29+Math.random()).toFixed(1);
+  const dl=document.getElementById('detect-list');dl.innerHTML='';
+  DETECT_CLASSES.forEach(([lbl,conf,col])=>{
+    const v=Math.max(20,Math.min(99,conf+(currentAI.conf-90)));
+    const r=document.createElement('div');r.className='drow';
+    r.innerHTML=`<div class="dlabel">${lbl}</div><div class="dbar"><i style="width:${v}%;background:${col}"></i></div><div class="dconf" style="color:${col}">${v}%</div>`;
+    dl.appendChild(r);
+  });
+  const tr=document.getElementById('transcript');tr.innerHTML='';
+  TRANSCRIPT.forEach(([ts,txt])=>{const s=document.createElement('span');s.className='t';s.innerHTML=`<span class="ts">${ts}</span>${txt}`;tr.appendChild(s);});
+  const ev=document.getElementById('ai-events');ev.innerHTML='';AI_EVENTS.forEach(a=>ev.appendChild(alertRow(a)));
+  // preview canvas
+  const p=document.getElementById('ai-preview');p.innerHTML='<canvas style="width:100%;height:100%"></canvas>';
+}
+function buildTrials(){
+  const tb=document.getElementById('trials-body');tb.innerHTML='';
+  const smap={running:'s-live',scheduled:'s-idle',completed:'s-degraded'};
+  const stext={running:'Running',scheduled:'Scheduled',completed:'Completed'};
+  TRIALS.forEach(t=>{
+    const tr=document.createElement('tr');
+    const initials=t.runner.split(/[ .]/).filter(Boolean).map(x=>x[0]).join('').slice(0,2);
+    tr.innerHTML=`<td class="trial-id">${t.id}</td><td>${t.name}</td>
+      <td><span class="badge-status ${smap[t.status]}">${stext[t.status]}</span></td>
+      <td><div class="progress-cell"><div class="bar"><i style="width:${t.prog}%;background:${t.status==='completed'?'var(--degraded)':'var(--live)'}"></i></div><span>${t.prog}%</span></div></td>
+      <td><div class="runner"><div class="avatar">${initials}</div>${t.runner}</td>
+      <td>${t.feeds}</td>`;
+    tb.appendChild(tr);
+  });
+  document.getElementById('trial-count').textContent=TRIALS.length;
+  document.getElementById('nav-trials').textContent=TRIALS.length;
+  document.getElementById('k-trials').textContent=TRIALS.filter(t=>t.status==='running').length;
+  const up=document.getElementById('upcoming');up.innerHTML='';UPCOMING.forEach(a=>up.appendChild(alertRow(a)));
+  // calendar
+  const cal=document.getElementById('calendar');cal.innerHTML='';
+  ['Mo','Tu','We','Th','Fr','Sa','Su'].forEach(d=>{const c=document.createElement('div');c.className='d dow';c.textContent=d;cal.appendChild(c);});
+  // July 2026 starts on Wednesday (offset 2)
+  for(let i=0;i<2;i++){const c=document.createElement('div');c.className='d';c.style.opacity=.25;cal.appendChild(c);}
+  for(let day=1;day<=31;day++){
+    const c=document.createElement('div');const ev=CAL_EVENTS[day];c.className='d'+(ev?' has':'');
+    c.innerHTML=`<div class="n">${day}</div>`+(ev?`<div class="ev${ev[1]?' p':''}">${ev[0]}</div>`:'');
+    if(day===10)c.style.boxShadow='0 0 0 2px var(--accent) inset';
+    cal.appendChild(c);
+  }
+}
+
+/* ============ MODALS ============ */
+function openFeed(f){
+  document.getElementById('fm-title').textContent=f.id+' — '+f.name;
+  const health=f.status==='live'?94:f.status==='degraded'?61:0;
+  document.getElementById('fm-body').innerHTML=`
+    <div class="thumb" style="height:240px;border-radius:10px;overflow:hidden;position:relative;background:#05090f;margin-bottom:16px"><canvas id="fm-canvas" style="width:100%;height:100%"></canvas>
+      ${f.status==='live'||f.status==='degraded'?'<div class="live-tag"><span class="rec"></span>LIVE</div>':''}
+      <div class="res-tag">${f.res}</div></div>
+    <div class="gauge-row" style="margin-bottom:8px">
+      <div class="gauge"><div class="gv" style="color:${barColor(health||1)}">${health?health+'%':'—'}</div><div class="gl">Signal Health</div></div>
+      <div class="gauge"><div class="gv" style="color:var(--accent-2)">${f.objs||'—'}</div><div class="gl">AI Objects</div></div>
+      <div class="gauge"><div class="gv" style="color:var(--purple)">${f.conf?f.conf+'%':'—'}</div><div class="gl">Model Conf</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px;color:var(--muted);margin-top:14px">
+      <div><b style="color:var(--text)">Location</b><br>${f.loc}</div>
+      <div><b style="color:var(--text)">Status</b><br><span class="badge-status ${statusClass[f.status]}">${statusText[f.status]}</span></div>
+      <div><b style="color:var(--text)">Resolution</b><br>${f.res}</div>
+      <div><b style="color:var(--text)">Codec</b><br>HEVC / H.265</div>
+    </div>`;
+  document.getElementById('feed-modal').classList.add('open');
+  window._modalFeed=f;
+}
+function closeModal(id){document.getElementById(id).classList.remove('open');window._modalFeed=null;}
+document.querySelectorAll('.modal-bg').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open');}));
+document.getElementById('new-trial').onclick=()=>document.getElementById('trial-modal').classList.add('open');
+function addTrial(){
+  const name=document.getElementById('nt-name').value||'Untitled Trial';
+  const runner=document.getElementById('nt-runner').value;
+  const feeds=parseInt(document.getElementById('nt-feeds').value)||2;
+  const id='T-'+(2297+Math.floor(Math.random()*20));
+  TRIALS.unshift({id,name,status:'scheduled',prog:0,runner,feeds});
+  buildTrials();closeModal('trial-modal');
+  document.getElementById('nt-name').value='';document.getElementById('nt-obj').value='';
+  // toast via alert stream
+}
+
+/* ============ NAV ============ */
+document.querySelectorAll('#nav button').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    document.getElementById('view-'+b.dataset.view).classList.add('active');
+  };
+});
+
+/* ============ ANIMATION LOOP ============ */
+function animate(t){
+  document.querySelectorAll('.feed').forEach((el,i)=>{
+    const cv=el.querySelector('canvas');if(cv&&isVisible(cv)){const f=FEEDS[i%FEEDS.length];/*match by order*/}
+  });
+  // redraw all visible feed canvases mapped to their data
+  [['overview-feeds',FEEDS.slice(0,6)],['all-feeds',FEEDS]].forEach(([cid,arr])=>{
+    const cont=document.getElementById(cid);if(!cont||!cont.offsetParent)return;
+    cont.querySelectorAll('canvas').forEach((cv,i)=>drawFeed(cv,arr[i],t));
+  });
+  const aip=document.querySelector('#ai-preview canvas');if(aip&&document.getElementById('view-ai').classList.contains('active'))drawFeed(aip,currentAI,t);
+  const fmc=document.getElementById('fm-canvas');if(fmc&&window._modalFeed)drawFeed(fmc,window._modalFeed,t);
+  requestAnimationFrame(animate);
+}
+function isVisible(el){return el.offsetParent!==null;}
+
+/* ============ LIVE TELEMETRY ============ */
+function tick(){
+  document.getElementById('clock').textContent=new Date().toISOString().slice(11,19);
+}
+function jitter(){
+  document.getElementById('k-events').textContent=40+Math.floor(Math.random()*20);
+  document.getElementById('k-latency').innerHTML=(70+Math.floor(Math.random()*30))+'<small style="font-size:14px">ms</small>';
+  // advance running trials
+  TRIALS.forEach(t=>{if(t.status==='running'&&t.prog<99)t.prog=Math.min(99,t.prog+Math.floor(Math.random()*3));});
+  if(document.getElementById('view-trials').classList.contains('active'))buildTrials();
+  // new alert occasionally
+  if(Math.random()>0.6){
+    const pool=[['info','◈','AI keyword hit','Auto-flagged on FEED-0'+(1+Math.floor(Math.random()*3)),'now'],
+      ['ok','✓','Checkpoint passed','Trial accuracy nominal','now'],
+      ['warn','◔','Bitrate dip','Recovered automatically','now']];
+    const s=document.getElementById('alert-stream');if(s){s.insertBefore(alertRow(pool[Math.floor(Math.random()*pool.length)]),s.firstChild);if(s.children.length>12)s.removeChild(s.lastChild);}
+  }
+}
+
+/* ============ INIT ============ */
+buildFeeds();buildAlerts();buildAI();buildTrials();tick();
+setInterval(tick,1000);setInterval(jitter,3000);
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

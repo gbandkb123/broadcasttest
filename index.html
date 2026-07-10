@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stream Monitor — YouTube Live</title>
+<style>
+  :root{
+    --bg:#0a0e14;--panel:#111823;--panel-2:#0d141d;--line:#1e2a3a;
+    --text:#e6edf5;--muted:#7d8da5;--dim:#4c5b70;
+    --accent:#38bdf8;--accent-2:#22d3ee;--good:#22c55e;--warn:#f59e0b;--bad:#ef4444;--purple:#a78bfa;
+    --mono:'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:radial-gradient(1000px 500px at 85% -10%,#12202e 0,var(--bg) 55%);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;min-height:100vh}
+  ::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#1c2836;border-radius:6px}
+  header{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0f1620,#0b1017)}
+  .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--purple));display:grid;place-items:center;box-shadow:0 0 16px rgba(56,189,248,.35)}
+  .logo svg{width:18px;height:18px}
+  header h1{font-size:15px;font-weight:700;letter-spacing:.4px}
+  header .sub{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .clock{margin-left:auto;font-family:var(--mono);font-size:13px;color:var(--accent-2);text-align:right}
+  .clock small{display:block;color:var(--dim);font-size:10px;letter-spacing:1px}
+
+  main{max-width:1200px;margin:0 auto;padding:20px}
+  .urlbar{display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap}
+  .urlbar input{flex:1;min-width:260px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px 15px;font-size:14px;font-family:var(--sans)}
+  .urlbar input:focus{outline:none;border-color:var(--accent)}
+  .btn{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#04121c;border:0;font-family:var(--sans);font-weight:700;font-size:14px;padding:12px 20px;border-radius:10px;cursor:pointer;transition:.15s;display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .btn.ghost{background:#141d29;color:var(--text);border:1px solid var(--line)}
+  .btn.ghost:hover{border-color:#2c3d52}
+  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none;filter:none}
+
+  .grid{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);overflow:hidden}
+  .ch{padding:13px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .ch h3{font-size:13px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;gap:8px}
+  .ch .hint{font-size:11px;color:var(--muted)}
+  .cb{padding:16px}
+
+  .player-wrap{position:relative;background:#05090f;aspect-ratio:16/9}
+  #player,.player-wrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  .player-ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:13px;text-align:center;padding:20px}
+
+  .statusline{display:flex;align-items:center;gap:10px;padding:11px 16px;border-top:1px solid var(--line);font-size:13px;background:var(--panel-2)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+  .dot.pulse{animation:pulse 1.5s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .live .dot{background:var(--good);box-shadow:0 0 8px var(--good)}
+  .buffering .dot{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+  .ended .dot,.err .dot{background:var(--bad)}
+
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .metric{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 13px}
+  .metric .l{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+  .metric .v{font-size:22px;font-weight:700;font-family:var(--mono);margin-top:3px}
+  .metric .s{font-size:11px;color:var(--dim);margin-top:2px}
+  .bar{height:6px;border-radius:4px;background:#1a2534;margin-top:8px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:4px;background:var(--good);transition:width .5s}
+
+  .note{font-size:11px;color:var(--dim);line-height:1.5;margin-top:12px;padding:10px 12px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px}
+  .note b{color:var(--muted)}
+
+  /* colour */
+  .swatch{height:80px;border-radius:10px;border:1px solid var(--line);background:#05090f;display:grid;place-items:center;font-family:var(--mono);font-size:13px;color:rgba(255,255,255,.85);text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .chan{margin-top:10px}
+  .chan .row{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+  .chan .row .cl{width:16px;font-family:var(--mono);font-size:12px;font-weight:700}
+  .chan .row .cbar{flex:1;height:8px;border-radius:5px;background:#1a2534;overflow:hidden}
+  .chan .row .cbar i{display:block;height:100%;border-radius:5px}
+  .chan .row .cv{width:38px;text-align:right;font-family:var(--mono);font-size:12px}
+  canvas.spark{width:100%;height:60px;display:block;margin-top:12px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px}
+  .capture-hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#04121c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+  <div><h1>Stream Monitor</h1><div class="sub">YouTube Live · Health &amp; Colour</div></div>
+  <div class="clock"><small>UTC</small><span id="clock">--:--:--</span></div>
+</header>
+
+<main>
+  <div class="urlbar">
+    <input id="url" placeholder="Paste a YouTube live URL or video ID  (e.g. https://www.youtube.com/watch?v=…)" />
+    <button class="btn" id="load">▶ Load stream</button>
+    <button class="btn ghost" id="uploadbtn">⤒ Upload MP4</button>
+    <input type="file" id="filein" accept="video/mp4,video/webm,video/*" style="display:none" />
+  </div>
+
+  <div class="grid">
+    <!-- LEFT: player -->
+    <div class="card">
+      <div class="player-wrap">
+        <div id="player"></div>
+        <video id="localvid" playsinline controls muted style="display:none;position:absolute;inset:0;width:100%;height:100%;background:#000"></video>
+        <div class="player-ph" id="ph">Paste a YouTube URL and press <b style="color:var(--muted);margin:0 4px">Load stream</b>,<br>or <b style="color:var(--muted);margin:0 4px">Upload MP4</b> to test with a local file.</div>
+      </div>
+      <div class="statusline" id="statusline"><span class="dot"></span><span id="statustext">No stream loaded</span>
+        <span style="margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--dim)" id="uptime">00:00:00</span>
+      </div>
+    </div>
+
+    <!-- RIGHT: metrics -->
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div class="card">
+        <div class="ch"><h3>◈ Stream Health</h3><span class="hint">YouTube Player API</span></div>
+        <div class="cb">
+          <div class="metrics">
+            <div class="metric"><div class="l">Resolution</div><div class="v" id="m-res">—</div><div class="s" id="m-res-s">quality level</div></div>
+            <div class="metric"><div class="l">Playback</div><div class="v" id="m-state">—</div><div class="s" id="m-rate">rate 1.0×</div></div>
+            <div class="metric" style="grid-column:1/3"><div class="l">Buffer Health</div><div class="v" id="m-buf">—</div><div class="bar"><i id="m-buf-bar" style="width:0%"></i></div></div>
+            <div class="metric"><div class="l" id="m-rebuf-l">Rebuffer Events</div><div class="v" id="m-rebuf" style="color:var(--warn)">0</div><div class="s" id="m-rebuf-s">network stalls</div></div>
+            <div class="metric"><div class="l">Est. Stability</div><div class="v" id="m-stab" style="color:var(--good)">—</div><div class="s">uptime vs. stalls</div></div>
+          </div>
+          <div class="note"><b>On "packet loss":</b> YouTube does not expose true packet-loss or dropped-frame counts to embedded players (only its private “Stats for nerds” has them). This panel tracks <b>rebuffering / stall events</b> as the closest available proxy for network trouble.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="ch"><h3>◧ Colour Analysis</h3><span class="hint">live pixel sampling</span></div>
+        <div class="cb">
+          <button class="btn ghost" id="capture" style="width:100%;justify-content:center">◉ Enable colour capture</button>
+          <div id="capture-body" class="capture-hide">
+            <div class="swatch" id="swatch" style="margin-top:14px">avg colour</div>
+            <div class="chan">
+              <div class="row"><span class="cl" style="color:#ff5b6e">R</span><div class="cbar"><i id="ch-r" style="background:#ff5b6e;width:0%"></i></div><span class="cv" id="cv-r">0</span></div>
+              <div class="row"><span class="cl" style="color:#3ee08b">G</span><div class="cbar"><i id="ch-g" style="background:#3ee08b;width:0%"></i></div><span class="cv" id="cv-g">0</span></div>
+              <div class="row"><span class="cl" style="color:#4aa8ff">B</span><div class="cbar"><i id="ch-b" style="background:#4aa8ff;width:0%"></i></div><span class="cv" id="cv-b">0</span></div>
+            </div>
+            <div class="metrics" style="margin-top:12px">
+              <div class="metric"><div class="l">Brightness (luma)</div><div class="v" id="c-luma">—</div><div class="bar"><i id="c-luma-bar" style="width:0%;background:var(--accent)"></i></div></div>
+              <div class="metric"><div class="l">Hex</div><div class="v" id="c-hex" style="font-size:18px">—</div><div class="s" id="c-temp">—</div></div>
+            </div>
+            <canvas class="spark" id="spark"></canvas>
+            <div class="note"><b>How this works:</b> browsers block reading pixels from a cross-origin YouTube video directly. Colour capture uses your screen/tab share instead — pick the tab playing the stream and this samples the real rendered pixels (~5×/sec). For best results, share <b>the tab</b> with the video.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+/* ---------- clock ---------- */
+setInterval(()=>{document.getElementById('clock').textContent=new Date().toISOString().slice(11,19)},1000);
+
+/* ---------- mode: 'yt' | 'local' ---------- */
+let mode='yt';
+/* ---------- YouTube player ---------- */
+let player=null, ready=false, startTime=null, rebuffers=0, lastState=-99, wasBuffering=false;
+function parseId(u){
+  u=u.trim();
+  if(/^[\w-]{11}$/.test(u))return u;
+  let m=u.match(/[?&]v=([\w-]{11})/)||u.match(/youtu\.be\/([\w-]{11})/)||u.match(/\/live\/([\w-]{11})/)||u.match(/\/embed\/([\w-]{11})/)||u.match(/\/shorts\/([\w-]{11})/);
+  return m?m[1]:null;
+}
+window.onYouTubeIframeAPIReady=function(){ /* ready; player created on load */ };
+
+document.getElementById('load').onclick=loadStream;
+document.getElementById('url').addEventListener('keydown',e=>{if(e.key==='Enter')loadStream();});
+function loadStream(){
+  const id=parseId(document.getElementById('url').value);
+  if(!id){alert('Could not find a YouTube video ID in that URL. Paste a full watch/live URL or an 11-character ID.');return;}
+  mode='yt';
+  document.getElementById('localvid').style.display='none';
+  document.getElementById('localvid').pause&&document.getElementById('localvid').pause();
+  document.getElementById('player').style.display='block';
+  document.getElementById('ph').style.display='none';
+  document.getElementById('m-rebuf-l').textContent='Rebuffer Events';
+  document.getElementById('m-rebuf-s').textContent='network stalls';
+  rebuffers=0;startTime=Date.now();
+  if(player){player.loadVideoById(id);return;}
+  player=new YT.Player('player',{
+    host:'https://www.youtube-nocookie.com',
+    videoId:id,
+    playerVars:{autoplay:1,mute:1,rel:0,modestbranding:1,origin:location.origin,playsinline:1},
+    events:{
+      onReady:e=>{ready=true;e.target.playVideo();},
+      onStateChange:onState,
+      onError:e=>{
+        const msg={2:'invalid video ID',5:'HTML5 player error',100:'video not found / removed',101:'embedding disabled by owner',150:'embedding disabled by owner',153:'referrer blocked — serve this page over http(s), not a file:// path'}[e.data]||'unknown';
+        setStatus('err','Player error '+e.data+' — '+msg);
+      }
+    }
+  });
+  // set referrerpolicy on the generated iframe (helps avoid error 153)
+  setTimeout(()=>{const f=document.querySelector('#player iframe');if(f)f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');},400);
+  if(location.protocol==='file:'){
+    setStatus('err','Running from file:// — YouTube will return error 153. Serve over http(s) or localhost (see note below the player).');
+  }
+}
+/* ---------- Local MP4 upload ---------- */
+const localvid=document.getElementById('localvid');
+document.getElementById('uploadbtn').onclick=()=>document.getElementById('filein').click();
+document.getElementById('filein').onchange=function(){
+  const f=this.files[0];if(!f)return;
+  mode='local';
+  document.getElementById('ph').style.display='none';
+  document.getElementById('player').style.display='none';
+  localvid.style.display='block';
+  localvid.src=URL.createObjectURL(f);
+  localvid.play().catch(()=>{});
+  startTime=Date.now();rebuffers=0;
+  document.getElementById('m-rebuf-l').textContent='Dropped Frames';
+  document.getElementById('m-rebuf-s').textContent='real (HTML5 video)';
+  setStatus('live','Playing local file · '+f.name);
+  // colour: local video is same-origin, sample directly (no screen share)
+  window._sampleEl=localvid;
+  document.getElementById('capture-body').classList.remove('capture-hide');
+  const cb=document.getElementById('capture');cb.textContent='◼ Stop colour sampling';cb.classList.remove('ghost');
+  if(!window._localSampling){window._localSampling=true;sampleLoop();}
+};
+localvid.addEventListener('ended',()=>setStatus('ended','Local file ended'));
+localvid.addEventListener('waiting',()=>{if(mode==='local')setStatus('buffering','Buffering');});
+localvid.addEventListener('playing',()=>{if(mode==='local')setStatus('live','Playing local file');});
+
+const STATES={'-1':'Unstarted','0':'Ended','1':'Playing','2':'Paused','3':'Buffering','5':'Cued'};
+function onState(e){
+  const s=e.data;
+  document.getElementById('m-state').textContent=STATES[s]||s;
+  if(s===YT.PlayerState.BUFFERING){ if(!wasBuffering && lastState===YT.PlayerState.PLAYING){rebuffers++;} wasBuffering=true; setStatus('buffering','Buffering / stalling'); }
+  else if(s===YT.PlayerState.PLAYING){ wasBuffering=false; setStatus('live','Streaming live'); }
+  else if(s===YT.PlayerState.ENDED){ setStatus('ended','Stream ended'); }
+  else if(s===YT.PlayerState.PAUSED){ setStatus('','Paused'); }
+  lastState=s;
+  document.getElementById('m-rebuf').textContent=rebuffers;
+}
+function setStatus(cls,txt){
+  const el=document.getElementById('statusline');
+  el.className='statusline '+cls;
+  el.querySelector('.dot').className='dot'+(cls==='live'||cls==='buffering'?' pulse':'');
+  document.getElementById('statustext').textContent=txt;
+}
+
+/* poll health every second */
+setInterval(()=>{
+  if(mode==='local'){ pollLocal(); return; }
+  if(!player||!ready||typeof player.getPlaybackQuality!=='function')return;
+  try{
+    const q=player.getPlaybackQuality();
+    const qmap={highres:'4K+',hd2160:'2160p',hd1440:'1440p',hd1080:'1080p',hd720:'720p',large:'480p',medium:'360p',small:'240p',tiny:'144p',auto:'Auto'};
+    document.getElementById('m-res').textContent=qmap[q]||q||'—';
+    document.getElementById('m-res-s').textContent='quality: '+(q||'unknown');
+    const buf=Math.round((player.getVideoLoadedFraction()||0)*100);
+    document.getElementById('m-buf').textContent=buf+'%';
+    document.getElementById('m-buf-bar').style.width=buf+'%';
+    document.getElementById('m-buf-bar').style.background=buf>50?'var(--good)':buf>20?'var(--warn)':'var(--bad)';
+    const rate=player.getPlaybackRate?player.getPlaybackRate():1;
+    document.getElementById('m-rate').textContent='rate '+rate.toFixed(1)+'×';
+    // uptime + stability
+    if(startTime){
+      const secs=Math.floor((Date.now()-startTime)/1000);
+      document.getElementById('uptime').textContent=fmt(secs);
+      const stab=Math.max(0,100-rebuffers*(secs>0?Math.min(20,600/Math.max(secs,1)):20));
+      const st=document.getElementById('m-stab');
+      const val=Math.round(Math.max(0,Math.min(100,100-rebuffers*8)));
+      st.textContent=val+'%';
+      st.style.color=val>80?'var(--good)':val>50?'var(--warn)':'var(--bad)';
+    }
+  }catch(err){}
+},1000);
+function fmt(s){const h=String(Math.floor(s/3600)).padStart(2,'0'),m=String(Math.floor(s%3600/60)).padStart(2,'0'),x=String(s%60).padStart(2,'0');return h+':'+m+':'+x;}
+
+/* health for local MP4 — real stats from the HTML5 video element */
+function pollLocal(){
+  const v=localvid;if(!v||!v.videoWidth)return;
+  document.getElementById('m-res').textContent=v.videoHeight+'p';
+  document.getElementById('m-res-s').textContent=v.videoWidth+'×'+v.videoHeight;
+  document.getElementById('m-state').textContent=v.paused?'Paused':(v.ended?'Ended':'Playing');
+  document.getElementById('m-rate').textContent='rate '+v.playbackRate.toFixed(1)+'×';
+  // buffer health = buffered ahead of playhead
+  let buf=0;try{if(v.buffered.length){const end=v.buffered.end(v.buffered.length-1);buf=v.duration?Math.round(end/v.duration*100):0;}}catch(e){}
+  document.getElementById('m-buf').textContent=buf+'%';
+  document.getElementById('m-buf-bar').style.width=buf+'%';
+  document.getElementById('m-buf-bar').style.background=buf>50?'var(--good)':buf>20?'var(--warn)':'var(--bad)';
+  // REAL dropped frames
+  let dropped=0,total=0;
+  if(v.getVideoPlaybackQuality){const q=v.getVideoPlaybackQuality();dropped=q.droppedVideoFrames||0;total=q.totalVideoFrames||0;}
+  else if(v.webkitDroppedFrameCount!==undefined){dropped=v.webkitDroppedFrameCount;total=v.webkitDecodedFrameCount;}
+  document.getElementById('m-rebuf').textContent=dropped;
+  document.getElementById('m-rebuf-s').textContent=total?('of '+total+' decoded'):'real (HTML5 video)';
+  // stability from dropped ratio
+  const st=document.getElementById('m-stab');
+  const ratio=total?dropped/total:0;const val=Math.round(Math.max(0,100-ratio*100*5));
+  st.textContent=val+'%';st.style.color=val>90?'var(--good)':val>70?'var(--warn)':'var(--bad)';
+  if(startTime)document.getElementById('uptime').textContent=fmt(Math.floor((Date.now()-startTime)/1000));
+}
+
+/* ---------- Colour sampling (screen-share for YT, direct for local MP4) ---------- */
+let capStream=null,capVideo=null,capCanvas=null,capCtx=null,sparkData=[];
+function ensureCanvas(){if(!capCanvas){capCanvas=document.createElement('canvas');capCanvas.width=64;capCanvas.height=36;capCtx=capCanvas.getContext('2d',{willReadFrequently:true});}}
+document.getElementById('capture').onclick=async function(){
+  // if local sampling is active, this button stops it
+  if(window._localSampling){window._localSampling=false;window._sampleEl=null;this.textContent='◉ Enable colour capture';this.classList.add('ghost');return;}
+  if(capStream){ stopCapture(); return; }
+  try{
+    capStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:10},audio:false});
+    capVideo=document.createElement('video');capVideo.srcObject=capStream;capVideo.muted=true;await capVideo.play();
+    ensureCanvas();
+    window._sampleEl=capVideo;
+    document.getElementById('capture-body').classList.remove('capture-hide');
+    this.textContent='◼ Stop colour capture';this.classList.remove('ghost');
+    capStream.getVideoTracks()[0].addEventListener('ended',stopCapture);
+    if(!window._sampling){window._sampling=true;sampleLoop();}
+  }catch(err){ alert('Screen capture was cancelled or blocked. Note: this needs the page served over https or localhost (not a file:// path).'); }
+};
+function stopCapture(){
+  if(capStream){capStream.getTracks().forEach(t=>t.stop());capStream=null;}
+  if(window._sampleEl===capVideo)window._sampleEl=null;
+  const b=document.getElementById('capture');b.textContent='◉ Enable colour capture';b.classList.add('ghost');
+  if(mode!=='local')document.getElementById('capture-body').classList.add('capture-hide');
+}
+function sampleLoop(){
+  window._sampling=true;
+  const el=window._sampleEl;
+  if(!el||!el.videoWidth){ setTimeout(sampleLoop,200); return; }
+  ensureCanvas();
+  try{
+    capCtx.drawImage(el,0,0,capCanvas.width,capCanvas.height);
+    const d=capCtx.getImageData(0,0,capCanvas.width,capCanvas.height).data;
+    let r=0,g=0,b=0,n=d.length/4;
+    for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];}
+    r=Math.round(r/n);g=Math.round(g/n);b=Math.round(b/n);
+    const luma=Math.round(0.2126*r+0.7152*g+0.0722*b);
+    const hex='#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+    document.getElementById('swatch').style.background='rgb('+r+','+g+','+b+')';
+    document.getElementById('swatch').textContent=hex;
+    document.getElementById('ch-r').style.width=(r/255*100)+'%';document.getElementById('cv-r').textContent=r;
+    document.getElementById('ch-g').style.width=(g/255*100)+'%';document.getElementById('cv-g').textContent=g;
+    document.getElementById('ch-b').style.width=(b/255*100)+'%';document.getElementById('cv-b').textContent=b;
+    document.getElementById('c-luma').textContent=luma;
+    document.getElementById('c-luma-bar').style.width=(luma/255*100)+'%';
+    document.getElementById('c-hex').textContent=hex;
+    document.getElementById('c-temp').textContent=(r>b+15?'warm tone':b>r+15?'cool tone':'neutral');
+    // sparkline of luma
+    sparkData.push(luma);if(sparkData.length>120)sparkData.shift();
+    drawSpark();
+  }catch(e){}
+  setTimeout(()=>requestAnimationFrame(sampleLoop),180);
+}
+function drawSpark(){
+  const c=document.getElementById('spark');const w=c.width=c.clientWidth,h=c.height=60;const ctx=c.getContext('2d');
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle='#22d3ee';ctx.lineWidth=1.5;ctx.beginPath();
+  sparkData.forEach((v,i)=>{const x=i/(120-1)*w,y=h-(v/255*h);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.stroke();
+  ctx.fillStyle='rgba(34,211,238,.08)';ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();ctx.fill();
+}
+</script>
+</body>
+</html>
